@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Password Security & Hashing Suite</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    margin: 20px; background-color: #f0f2f5;
+  }
+  h1, h2 {
+    color: #333;
+  }
+  section {
+    background: white;
+    border-radius: 8px;
+    padding: 15px 20px;
+    margin-bottom: 25px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  }
+  label {
+    display: block;
+    margin: 6px 0 2px;
+    font-weight: bold;
+  }
+  input[type="text"],
+  input[type="password"] {
+    padding: 6px 8px;
+    width: 250px;
+    margin-bottom: 10px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+  }
+  button {
+    background-color: #357edd;
+    color: white;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: bold;
+    margin-top: 6px;
+  }
+  button:hover {
+    background-color: #285ea8;
+  }
+  .output {
+    background-color: #e4e7ec;
+    border-radius: 4px;
+    padding: 10px;
+    margin-top: 8px;
+    font-family: monospace;
+    white-space: pre-wrap;
+    max-width: 90%;
+  }
+  .strength-bar {
+    height: 16px;
+    border-radius: 8px;
+    background-color: #ddd;
+    margin-top: 6px;
+    width: 250px;
+    overflow: hidden;
+  }
+  .strength-fill {
+    height: 100%;
+    width: 0%;
+    background-color: red;
+    transition: width 0.3s;
+  }
+  .strength-weak {
+    background-color: #ff4d4d;
+  }
+  .strength-medium {
+    background-color: #ffa500;
+  }
+  .strength-strong {
+    background-color: #4caf50;
+  }
+</style>
+</head>
+<body>
+
+<h1>Password Security & Hashing Suite</h1>
+
+<section id="hashing-section">
+  <h2>Password Hashing & Verification System</h2>
+  <label for="hash-password">Enter Password:</label>
+  <input type="password" id="hash-password" />
+  <button onclick="hashPassword()">Hash Password</button>
+  <div class="output" id="hash-output"></div>
+
+  <label for="verify-password">Verify Password:</label>
+  <input type="password" id="verify-password" />
+  <button onclick="verifyPassword()">Verify</button>
+  <div class="output" id="verify-output"></div>
+</section>
+
+<section id="salting-section">
+  <h2>Password Salting Demo</h2>
+  <label for="salt-password">Enter Password to Salt & Hash:</label>
+  <input type="password" id="salt-password" />
+  <button onclick="saltAndHash()">Salt & Hash Password</button>
+  <div class="output" id="salt-output"></div>
+</section>
+
+<section id="strength-section">
+  <h2>Password Strength Analyzer</h2>
+  <label for="strength-password">Enter Password:</label>
+  <input type="password" id="strength-password" oninput="analyzeStrength()" />
+  <div class="strength-bar">
+    <div id="strength-fill" class="strength-fill"></div>
+  </div>
+  <div id="strength-text" style="margin-top:8px; font-weight:bold;"></div>
+</section>
+
+<section id="login-section">
+  <h2>Login Authentication System</h2>
+  <label for="login-username">Username:</label>
+  <input type="text" id="login-username" />
+  <label for="login-password">Password:</label>
+  <input type="password" id="login-password" />
+  <button onclick="registerUser()">Register</button>
+  <button onclick="loginUser()">Login</button>
+  <div class="output" id="login-output"></div>
+</section>
+
+<section id="collision-section">
+  <h2>Hash Collision Demo (Simple Weak Hash)</h2>
+  <label for="collision-input1">Input 1:</label>
+  <input type="text" id="collision-input1" />
+  <label for="collision-input2">Input 2:</label>
+  <input type="text" id="collision-input2" />
+  <button onclick="checkCollision()">Check Collision</button>
+  <div class="output" id="collision-output"></div>
+</section>
+
+<script>
+  // Storage for hashed password and salt (Uint8Array)
+  let storedSalt = null;
+  let storedHash = null;
+
+  // In-memory user database: username -> { salt: Uint8Array, hash: hex string }
+  const userDB = {};
+
+  // Helper: Convert ArrayBuffer to Hex String
+  function bufferToHex(buffer) {
+    return Array.prototype.map.call(new Uint8Array(buffer), x => ('00' + x.toString(16)).slice(-2)).join('');
+  }
+
+  // Helper: Convert Hex String to Uint8Array
+  function hexToBuffer(hex) {
+    let bytes = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+    }
+    return bytes;
+  }
+
+  // Generate random 16-byte salt
+  function generateSalt() {
+    return crypto.getRandomValues(new Uint8Array(16));
+  }
+
+  // SHA-256 hash with salt (Uint8Array)
+  async function sha256(salt, password) {
+    // Combine salt and password bytes
+    let encoder = new TextEncoder();
+    let pwdBytes = encoder.encode(password);
+    
+    let combined = new Uint8Array(salt.length + pwdBytes.length);
+    combined.set(salt);
+    combined.set(pwdBytes, salt.length);
+    
+    const hashBuffer = await crypto.subtle.digest('SHA-256', combined);
+    return new Uint8Array(hashBuffer);
+  }
+
+  async function hashPassword() {
+    const pwdInput = document.getElementById('hash-password').value;
+    if (!pwdInput) {
+      alert("Enter a password to hash");
+      return;
+    }
+    storedSalt = generateSalt();
+    let hash = await sha256(storedSalt, pwdInput);
+    storedHash = bufferToHex(hash);
+    document.getElementById('hash-output').textContent =
+      `Salt (hex): ${bufferToHex(storedSalt)}\nHash (SHA-256): ${storedHash}`;
+    document.getElementById('verify-output').textContent = '';
+  }
+
+  async function verifyPassword() {
+    if (!storedHash || !storedSalt) {
+      alert("Hash a password first, then verify.");
+      return;
+    }
+    const pwdToCheck = document.getElementById('verify-password').value;
+    if (!pwdToCheck) {
+      alert("Enter a password to verify");
+      return;
+    }
+    const hashCheck = await sha256(storedSalt, pwdToCheck);
+    const hashCheckHex = bufferToHex(hashCheck);
+    const match = (hashCheckHex === storedHash);
+    document.getElementById('verify-output').textContent = match ? "Password verified: MATCH" : "Password verified: NO MATCH";
+  }
+
+  async function saltAndHash() {
+    const pwdInput = document.getElementById('salt-password').value;
+    if (!pwdInput) {
+      alert("Enter a password to salt & hash");
+      return;
+    }
+    const salt = generateSalt();
+    const hash = await sha256(salt, pwdInput);
+    document.getElementById('salt-output').textContent =
+      `Salt (hex): ${bufferToHex(salt)}\nSalted Hash (SHA-256): ${bufferToHex(hash)}`;
+  }
+
+  function analyzeStrength() {
+    const pwd = document.getElementById('strength-password').value;
+    const fill = document.getElementById('strength-fill');
+    const text = document.getElementById('strength-text');
+    
+    let score = 0;
+    if (pwd.length >= 8) score++;
+    if (/[a-z]/.test(pwd)) score++;
+    if (/[A-Z]/.test(pwd)) score++;
+    if (/[0-9]/.test(pwd)) score++;
+    if (/[\W_]/.test(pwd)) score++;
+
+    // Simple entropy estimate: length * character variety
+    let entropy = pwd.length * score;
+
+    // Update bar & color
+    let pct = Math.min(entropy * 5, 100);
+    fill.style.width = pct + '%';
+    fill.className = 'strength-fill';
+
+    if (pct < 30) {
+      fill.classList.add('strength-weak');
+      text.textContent = 'Weak password';
+      text.style.color = '#ff4d4d';
+    } else if (pct < 70) {
+      fill.classList.add('strength-medium');
+      text.textContent = 'Medium strength';
+      text.style.color = '#ffa500';
+    } else {
+      fill.classList.add('strength-strong');
+      text.textContent = 'Strong password';
+      text.style.color = '#4caf50';
+    }
+  }
+
+  async function registerUser() {
+    const username = document.getElementById('login-username').value.trim();
+    const pwd = document.getElementById('login-password').value;
+    const output = document.getElementById('login-output');
+
+    if (!username || !pwd) {
+      output.textContent = "Enter username and password correctly.";
+      output.style.color = 'red';
+      return;
+    }
+    if (username in userDB) {
+      output.textContent = "Username already exists.";
+      output.style.color = 'red';
+      return;
+    }
+    const salt = generateSalt();
+    const hash = await sha256(salt, pwd);
+    userDB[username] = {
+      salt: salt,
+      hash: bufferToHex(hash)
+    };
+    output.textContent = `User "${username}" registered successfully.`;
+    output.style.color = 'green';
+  }
+
+  async function loginUser() {
+    const username = document.getElementById('login-username').value.trim();
+    const pwd = document.getElementById('login-password').value;
+    const output = document.getElementById('login-output');
+
+    if (!username || !pwd) {
+      output.textContent = "Enter username and password.";
+      output.style.color = 'red';
+      return;
+    }
+    if (!(username in userDB)) {
+      output.textContent = "Username does not exist.";
+      output.style.color = 'red';
+      return;
+    }
+    const {salt, hash} = userDB[username];
+    const checkHash = await sha256(salt, pwd);
+    const checkHex = bufferToHex(checkHash);
+    if (checkHex === hash) {
+      output.textContent = `Login successful. Welcome, ${username}!`;
+      output.style.color = 'green';
+    } else {
+      output.textContent = "Incorrect password.";
+      output.style.color = 'red';
+    }
+  }
+
+  // Weak Hash Function Example: sum of char codes mod 256
+  function weakHash(str) {
+    let sum = 0;
+    for (let i = 0; i < str.length; i++) {
+      sum = (sum + str.charCodeAt(i)) % 256;
+    }
+    // Return hex string of one byte
+    return sum.toString(16).padStart(2, '0');
+  }
+
+  function checkCollision() {
+    const input1 = document.getElementById('collision-input1').value;
+    const input2 = document.getElementById('collision-input2').value;
+    const output = document.getElementById('collision-output');
+
+    if (!input1 || !input2) {
+      output.textContent = "Enter both inputs.";
+      output.style.color = 'red';
+      return;
+    }
+
+    const hash1 = weakHash(input1);
+    const hash2 = weakHash(input2);
+
+    let msg = `Input 1 Hash: ${hash1}\nInput 2 Hash: ${hash2}\n`;
+
+    if (hash1 === hash2) {
+      msg += "\nCollision Detected! Different inputs produced the same weak hash.";
+      output.style.color = 'red';
+    } else {
+      msg += "\nNo Collision.";
+      output.style.color = 'green';
+    }
+    output.textContent = msg;
+  }
+</script>
+
+</body>
+</html>
